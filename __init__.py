@@ -89,6 +89,7 @@ from .settings import (
     _template_fields,
     resolve_chat_config,
 )
+from .project_scope import effective_cwd, project_from_cwd, read_tags, retain_scope
 
 logger = logging.getLogger(__name__)
 
@@ -797,6 +798,10 @@ class HindsightMemoryProvider(MemoryProvider):
         self._observation_scopes: Any = None
         self._retain_source = _DEFAULT_RETAIN_SOURCE
         self._retain_strategy = _DEFAULT_RETAIN_STRATEGY
+        self._project_scoping = False
+        self._project_tag: str | None = None
+        self._project_root: str | None = None
+        self._project_scope_cwd: str = ""
         self._retain_user_prefix, self._retain_assistant_prefix = "User", "Assistant"
         self._turn_counter = self._turn_index = 0
         self._session_turns: list[str] = []  # ALL turns for the session
@@ -1962,6 +1967,24 @@ class HindsightMemoryProvider(MemoryProvider):
         self._recall_min_scores = _normalize_min_scores(cfg.get("recall_min_scores"))
         self._recall_prompt_preamble = cfg.get("recall_prompt_preamble", "")
         self._recall_indicator = bool(cfg.get("recall_indicator", True))
+        self._project_scoping = bool(cfg.get("project_scoping", False))
+        self._project_tag = None
+        self._project_root = None
+        self._project_scope_cwd = ""
+        if self._project_scoping:
+            project_tag, _ = self._resolve_project_scope()
+            self._recall_tags = read_tags(project_tag)
+            self._recall_tags_match = "any_strict"
+            self._reflect_tags = read_tags(project_tag)
+            self._reflect_tags_match = "any_strict"
+
+    def _resolve_project_scope(self) -> tuple[str | None, str | None]:
+        """Resolve and cache (project_tag, project_root) for the active session cwd."""
+        cwd = effective_cwd(getattr(self, "_cwd", ""))
+        if cwd != self._project_scope_cwd:
+            self._project_scope_cwd = cwd
+            self._project_tag, self._project_root = project_from_cwd(cwd)
+        return self._project_tag, self._project_root
 
     def _start_embedded_daemon(self) -> None:
         """Start the embedded daemon on a background thread (Rich output -> log file)."""
@@ -2114,7 +2137,7 @@ class HindsightMemoryProvider(MemoryProvider):
             logger.debug("Prefetch: skipped (%s)", why)
         return why is not None
 
-    def _recall(self, query: str) -> list:
+    def _recall(self, query: str, *, scope: str = "current", project: str | None = None) -> list:
         """Semantic recall across the write set (primary bank first, then
         mirrors/additional banks), then any recall-only banks. A result whose text an
         earlier bank already returned is dropped.
@@ -2136,18 +2159,27 @@ class HindsightMemoryProvider(MemoryProvider):
         if self._recall_split_tokens:
             max_tokens = max(1, max_tokens // len(bank_ids))
         kwargs: dict = {"query": query, "budget": self._budget, "max_tokens": max_tokens}
+        if self._project_scoping:
+            project_tag, _ = self._resolve_project_scope()
+            recall_tags = read_tags(project_tag, scope=scope, project=project)
+            recall_tags_match = "any_strict"
+        else:
+            recall_tags = self._recall_tags
+            recall_tags_match = self._recall_tags_match
         if self._recall_exclude_tags:
             # The server takes tags or tag_groups, not both, and ANDs top-level groups: the include
             # filter moves into the groups. any_strict in the NOT skips only memories that carry an
             # excluded tag, so untagged history stays recallable (#5375).
             groups: list = [{"not": {"tags": self._recall_exclude_tags, "match": "any_strict"}}]
-            if self._recall_tags:
-                groups.insert(0, {"tags": self._recall_tags, "match": self._recall_tags_match})
+            if recall_tags:
+                groups.insert(0, {"tags": recall_tags, "match": recall_tags_match})
             kwargs["tag_groups"] = groups
-        elif self._recall_tags:
-            kwargs.update(tags=self._recall_tags, tags_match=self._recall_tags_match)
+        elif recall_tags:
+            kwargs.update(tags=recall_tags, tags_match=recall_tags_match)
         if self._recall_types:
             kwargs["types"] = self._recall_types
+        if self._project_scoping and scope == "all":
+            kwargs["types"] = ["observation", "world", "experience"]
         if self._recall_min_scores:
             kwargs["min_scores"] = self._recall_min_scores
 
@@ -2192,10 +2224,17 @@ class HindsightMemoryProvider(MemoryProvider):
             seen.update(text for r in kept if (text := getattr(r, "text", None)))
         return results
 
-    def _reflect(self, query: str) -> str | None:
+    def _reflect(self, query: str, *, scope: str = "current", project: str | None = None) -> str | None:
         kwargs: Dict[str, Any] = {"bank_id": self._bank_id, "query": query, "budget": self._reflect_budget}
-        if self._reflect_tags:
-            kwargs.update(tags=self._reflect_tags, tags_match=self._reflect_tags_match)
+        if self._project_scoping:
+            project_tag, _ = self._resolve_project_scope()
+            reflect_tags = read_tags(project_tag, scope=scope, project=project)
+            reflect_tags_match = "any_strict"
+        else:
+            reflect_tags = self._reflect_tags
+            reflect_tags_match = self._reflect_tags_match
+        if reflect_tags:
+            kwargs.update(tags=reflect_tags, tags_match=reflect_tags_match)
         try:
             resp = self._run_hindsight_operation(lambda client: client.areflect(**kwargs))
         except Exception as exc:
@@ -2339,6 +2378,10 @@ class HindsightMemoryProvider(MemoryProvider):
         if self._retain_source:
             metadata["source"] = self._retain_source
         metadata.update({name: value for name in _METADATA_ATTRS if (value := getattr(self, f"_{name}"))})
+        if self._project_scoping:
+            _, project_root = self._resolve_project_scope()
+            metadata["cwd"] = self._project_scope_cwd
+            metadata["project_root"] = project_root or ""
         return metadata
 
     def _build_retain_kwargs(
@@ -2367,6 +2410,11 @@ class HindsightMemoryProvider(MemoryProvider):
         # unset so the bank keeps deciding.
         if self._retain_strategy:
             item["strategy"] = self._retain_strategy
+        if self._project_scoping:
+            project_tag, _ = self._resolve_project_scope()
+            scopes = retain_scope(merged_tags, project_tag)
+            item["tags"] = _normalize_string_list(merged_tags + scopes)
+            item["observation_scopes"] = [scopes]
         return item
 
     def _retain_batch(
@@ -2624,7 +2672,42 @@ class HindsightMemoryProvider(MemoryProvider):
             schemas += [SEARCH_PAGES_SCHEMA, READ_PAGE_SCHEMA, LIST_PAGES_SCHEMA]
         if self._page_create_tool and not self._writes_disabled:
             schemas.append(CREATE_PAGE_SCHEMA)
-        return schemas
+        if not self._project_scoping:
+            return schemas
+        import copy
+
+        scoped_schemas: List[Dict[str, Any]] = copy.deepcopy(schemas)
+        for schema in scoped_schemas:
+            params = schema.get("parameters")
+            props = params.get("properties") if isinstance(params, dict) else None
+            if not isinstance(props, dict):
+                continue
+            if schema.get("name") == "hindsight_retain" and isinstance(props.get("tags"), dict):
+                props["tags"]["description"] = (
+                    "Use one project:<repository-root-name> for project facts, or scope:global ONLY for durable "
+                    "user-wide preferences. Omit to use the current session project (unassigned outside a project). "
+                    "Never label project facts global."
+                )
+            elif schema.get("name") in {"hindsight_recall", "hindsight_reflect"}:
+                props.update({
+                    "scope": {
+                        "type": "string",
+                        "enum": ["current", "global", "all"],
+                        "description": (
+                            "Default current: current project plus shared preferences. global: shared preferences "
+                            "only. all: deliberate cross-project/history search, including unattributed legacy "
+                            "evidence; never implies authorization."
+                        ),
+                    },
+                    "project": {
+                        "type": "string",
+                        "description": (
+                            "Optional exact repository-root name to search another project plus shared preferences; "
+                            "requires scope=current. Use for a named project in a home-directory session."
+                        ),
+                    },
+                })
+        return scoped_schemas
 
     def read_only_tool_names(self) -> List[str]:
         """Tools a read-only delegated child may use (Hermes ``delegation.memory_read``, #6601).
@@ -2661,7 +2744,7 @@ class HindsightMemoryProvider(MemoryProvider):
     def _tool_recall(self, args: dict) -> str:
         query = args["query"]
         logger.debug("Tool hindsight_recall: bank=%s, query_len=%d, budget=%s", self._bank_id, len(query), self._budget)
-        results = self._recall(query)
+        results = self._recall(query, scope=args.get("scope", "current"), project=args.get("project"))
         logger.debug("Tool hindsight_recall: %d results", len(results))
         tz = _hermes_now().tzinfo
         return (
@@ -2674,7 +2757,7 @@ class HindsightMemoryProvider(MemoryProvider):
         logger.debug(
             "Tool hindsight_reflect: bank=%s, query_len=%d, budget=%s", self._bank_id, len(query), self._reflect_budget
         )
-        text = self._reflect(query) or ""
+        text = self._reflect(query, scope=args.get("scope", "current"), project=args.get("project")) or ""
         logger.debug("Tool hindsight_reflect: response_len=%d", len(text))
         return text or "No relevant memories found."
 
