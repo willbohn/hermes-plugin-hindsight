@@ -11,7 +11,7 @@ Upstream Hindsight 2.0.0 added `{project}` tag templates, but two gaps remain fo
 
 ## Branch layout
 
-- `upstream` — verbatim mirror of `hindsightai/hindsight:hindsight-integrations/hermes`.
+- `upstream` — verbatim mirror of `hindsightai/hindsight:hindsight-integrations/hermes`, plus the `LICENSE` from that repository's root.
 - `feat/project-scoping` — single clean linear commit on top of `upstream`, always rebasable and suitable for upstream PRs.
 - `main` — default branch installed by Hermes. Updated strictly via fast-forward (or a 2-parent merge commit whose tree equals `feat/project-scoping^{tree}`), so `hermes plugins update` (`git pull --ff-only`) always fast-forwards cleanly across every profile without force-reinstalls.
 
@@ -43,3 +43,7 @@ Once upstream resolves `#7040`/`#7042` and covers your scoping needs, switch any
 ```bash
 hermes -p <profile> plugins install hindsight --force --yes-deps --enable
 ```
+
+## License
+
+MIT. `LICENSE` is upstream's file, copied unchanged by `scripts/sync-upstream.sh`. The additions in this fork are released under the same license.

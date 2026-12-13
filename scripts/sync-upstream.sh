@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Refresh the 'upstream' branch from hindsightai/hindsight (hindsight-integrations/hermes).
+# Refresh the 'upstream' branch from hindsightai/hindsight (hindsight-integrations/hermes),
+# plus the LICENSE from that repository's root.
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -25,6 +26,9 @@ short_sha=${up_sha:0:12}
 git -C "$repo_root" checkout --quiet upstream
 find "$repo_root" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf -- {} +
 cp -a "$tmp/upstream/hindsight-integrations/hermes/". "$repo_root/"
+# The plugin folder has no licence file of its own; the MIT text that covers it is at the
+# root of hindsightai/hindsight. A copy of MIT code has to carry it.
+cp "$tmp/upstream/LICENSE" "$repo_root/LICENSE"
 git -C "$repo_root" add -A
 
 if git -C "$repo_root" diff --cached --quiet; then
