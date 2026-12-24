@@ -1,4 +1,4 @@
-"""Unit tests for opt-in project scoping on Hindsight 2.0.0."""
+"""Opt-in project scoping for shared Hindsight banks."""
 from __future__ import annotations
 
 import subprocess
@@ -10,7 +10,7 @@ import pytest
 
 import hindsight_hermes as hs
 from hindsight_hermes import HindsightMemoryProvider
-from hindsight_hermes.project_scope import GLOBAL_TAG, UNASSIGNED_TAG, effective_cwd, project_from_cwd, read_tags, retain_scope
+from hindsight_hermes.project_scope import GLOBAL_TAG, UNASSIGNED_TAG, project_from_cwd, read_tags, retain_scope
 
 
 def _make_git_repo(path: Path) -> Path:
@@ -57,15 +57,25 @@ def test_read_tags_and_retain_scope_validation() -> None:
         read_tags("project:demo", scope="global", project="other")
 
 
-def test_effective_cwd_uses_runtime_context_without_process_cwd_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert effective_cwd(str(tmp_path)) == str(tmp_path)
-    fake_mod = MagicMock()
-    fake_mod.resolve_context_cwd.return_value = tmp_path
-    with patch.dict(sys.modules, {"agent.runtime_cwd": fake_mod}):
-        assert effective_cwd("") == str(tmp_path)
-    fake_mod.resolve_context_cwd.return_value = None
-    with patch.dict(sys.modules, {"agent.runtime_cwd": fake_mod}):
-        assert effective_cwd("") == ""
+def test_project_scope_prefers_explicit_folder_and_never_uses_process_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _make_git_repo(tmp_path / "explicit")
+    monkeypatch.chdir(repo)
+    relay = MagicMock()
+    relay.resolve_relay_scope_cwds.return_value = ("", "")
+    with patch.dict(sys.modules, {"agent.relay_cwd": relay}), patch.object(
+        hs, "_load_config", return_value={"bank_id": "main", "project_scoping": True}
+    ):
+        p = HindsightMemoryProvider()
+        p.initialize("explicit", cwd=str(repo))
+        assert p._build_retain_kwargs("fact")["tags"] == ["project:explicit"]
+        relay.resolve_relay_scope_cwds.assert_not_called()
+        p.initialize("no-folder")
+        assert p._build_retain_kwargs("fact")["tags"] == [UNASSIGNED_TAG]
+        relay.resolve_relay_scope_cwds.assert_called_once_with(None, "", "no-folder", "memory")
+        assert project_from_cwd(".") == (None, None)
+        p.shutdown()
 
 
 def test_provider_project_scoping_resolves_late_session_cwd_and_scopes_tools(tmp_path: Path) -> None:
@@ -78,9 +88,10 @@ def test_provider_project_scoping_resolves_late_session_cwd_and_scopes_tools(tmp
 
     # Simulate Desktop/Gateway initializing before session_cwd is set, then binding later.
     fake_mod = MagicMock()
-    fake_mod.resolve_context_cwd.return_value = repo
-    with patch.dict(sys.modules, {"agent.runtime_cwd": fake_mod}):
+    fake_mod.resolve_relay_scope_cwds.return_value = (str(repo), "")
+    with patch.dict(sys.modules, {"agent.relay_cwd": fake_mod}):
         item = p._build_retain_kwargs("fact", tags=["session:s1"])
+        assert item["metadata"]["cwd"] == item["metadata"]["project_root"] == str(repo.resolve())
         assert "project:desktop-proj" in item["tags"]
         assert "session:s1" in item["tags"]
         assert item["observation_scopes"] == [["project:desktop-proj"]]
@@ -94,15 +105,23 @@ def test_provider_project_scoping_resolves_late_session_cwd_and_scopes_tools(tmp
             assert call_kw["tags"] == [GLOBAL_TAG, "project:desktop-proj"]
             assert call_kw["tags_match"] == "any_strict"
 
-            p._recall("q", scope="all")
+            p.handle_tool_call("hindsight_recall", {"query": "q", "scope": "all"})
             _, call_kw = client.arecall.call_args
             assert "tags" not in call_kw
             assert call_kw["types"] == ["observation", "world", "experience"]
 
-            p._reflect("q", scope="global")
+            p.handle_tool_call("hindsight_reflect", {"query": "q", "scope": "global"})
             _, r_kw = client.areflect.call_args
             assert r_kw["tags"] == [GLOBAL_TAG]
             assert r_kw["tags_match"] == "any_strict"
+
+            for name, operation in [("hindsight_recall", client.arecall), ("hindsight_reflect", client.areflect)]:
+                p.handle_tool_call(name, {"query": "q", "project": "other"})
+                assert operation.call_args.kwargs["tags"] == [GLOBAL_TAG, "project:other"]
+            fake_mod.resolve_relay_scope_cwds.return_value = ("", "")
+            p._recall("q")
+            assert client.arecall.call_args.kwargs["tags"] == [GLOBAL_TAG]
+            assert p._build_retain_kwargs("fact")["tags"] == [UNASSIGNED_TAG]
 
     schemas = {s["name"]: s for s in p.get_tool_schemas()}
     assert "scope" in schemas["hindsight_recall"]["parameters"]["properties"]

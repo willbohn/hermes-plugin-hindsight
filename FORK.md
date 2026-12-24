@@ -4,10 +4,11 @@ This repository tracks upstream `hindsightai/hindsight`'s `hindsight-integration
 
 ## Why this fork exists
 
-Upstream Hindsight 2.0.0 added `{project}` tag templates, but two gaps remain for shared-bank setups (`bank_id: "main"` with `project_scoping: true`):
+Upstream 2.1.3 provides `{project}` templates and resolves gateway session folders through Hermes Relay ([#7494](https://github.com/hindsightai/hindsight/pull/7494)). This fork uses the same resolver at read and write time when a shared bank has no explicit folder. It does not use the gateway's launch directory.
 
-1. Gateway/Desktop/Webapp sessions construct the provider before `agent.session_cwd` is set (`hindsightai/hindsight#7040`, `#7042`). This fork resolves session-scoped cwd via `agent.runtime_cwd.resolve_context_cwd()` dynamically without falling back to a gateway launch directory.
-2. Opt-in `project_scoping: true` preserves `project:<repo>` / `scope:global` / `scope:unassigned` tagging, per-call `scope` (`current`/`global`/`all`) and `project` tool overrides on `hindsight_recall` and `hindsight_reflect`, and `AGENTS.md` root fallback for non-git folders.
+With `project_scoping: true` (off by default), live sessions and batch writes use `project:<repo>` or, outside a project, `scope:unassigned`. Linked worktrees share the main repository name. Non-Git folders can use an `AGENTS.md` root. Use `scope:global` for shared preferences.
+
+`hindsight_recall` and `hindsight_reflect` default to `scope=current` (the project plus shared preferences). Pass `project` to name another repository with `current`, `scope=global` for preferences only, or `scope=all` to remove the project filter. These tags guide retrieval, not access control.
 
 ## Branch layout
 
@@ -38,7 +39,7 @@ After pushing, every profile installed from this repo picks up the update automa
 
 ## Returning to upstream catalog `hindsight`
 
-Once upstream resolves `#7040`/`#7042` and covers your scoping needs, switch any profile back to the official Hermes Plugin Catalog in one command (your `$HERMES_HOME/hindsight/config.json` is preserved):
+If upstream's templates cover your scoping needs, switch any profile back to the official Hermes Plugin Catalog in one command (your `$HERMES_HOME/hindsight/config.json` is preserved):
 
 ```bash
 hermes -p <profile> plugins install hindsight --force --yes-deps --enable
