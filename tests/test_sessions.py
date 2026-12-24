@@ -12,6 +12,8 @@ from datetime import datetime
 import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -76,6 +78,24 @@ def test_without_thoughts_the_session_only_saves_one_append_per_turn(provider, s
     (turn,) = server.bodies
     assert turn["session"]["thoughts"] is False and turn["session"]["document"] is True
     assert _ids(turn["messages"]) == ["t1:0", "t1:1"] and turn["turn_end"] is True
+    assert fake.retains == []
+
+
+def test_session_saves_project_scope_like_batch_retain(provider: Any, server: _Sessions, tmp_path: Path) -> None:
+    project = tmp_path / "project-notes"
+    project.mkdir()
+    (project / "AGENTS.md").touch()
+    instance, fake = provider(
+        {"sessions_api": True, "api_url": server.url, "project_scoping": True, "retain_tags": ["work"]},
+        cwd=str(project),
+    )
+    instance.sync_turn("Remember Tuesdays", "Noted.")
+    instance.shutdown()
+    (turn,) = server.bodies
+    session = turn["session"]
+    assert session["tags"] == ["work", "project:project-notes"]
+    assert session["observation_scopes"] == [["project:project-notes"]]
+    assert session["metadata"]["cwd"] == session["metadata"]["project_root"] == str(project.resolve())
     assert fake.retains == []
 
 
