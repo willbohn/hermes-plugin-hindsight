@@ -9,31 +9,9 @@ GLOBAL_TAG = "scope:global"
 UNASSIGNED_TAG = "scope:unassigned"
 
 
-def effective_cwd(explicit_cwd: str = "") -> str:
-    """Resolve session-scoped cwd without falling back to a gateway launch directory.
-
-    Prefers an explicit cwd passed to initialize(); otherwise consults Hermes's
-    session-scoped runtime cwd (Desktop, Webapp, Gateway, Kanban) when available.
-    Never falls back to os.getcwd(), so chat-app sessions without a folder stay
-    unassigned rather than inheriting the gateway process's launch folder.
-    """
-    cleaned = (explicit_cwd or "").strip()
-    if cleaned:
-        return cleaned
-    try:
-        from agent.runtime_cwd import resolve_context_cwd
-
-        resolved = resolve_context_cwd()
-        if resolved is not None:
-            return str(resolved)
-    except Exception:
-        pass
-    return ""
-
-
 def project_from_cwd(cwd: str) -> tuple[str | None, str | None]:
     """Use verified git/AGENTS roots, never infer project identity from prose."""
-    if not cwd or not Path(cwd).is_dir():
+    if not Path(cwd).is_absolute() or not Path(cwd).is_dir():
         return None, None
     path = Path(cwd).resolve()
     if path == Path.home().resolve():
