@@ -2,25 +2,54 @@
 
 Long-term memory with knowledge graph, entity resolution, and multi-strategy retrieval. Supports cloud, local embedded, and local external modes.
 
-A [Hermes Agent](https://github.com/NousResearch/hermes-agent) memory-provider plugin, installed from
-the Hermes plugin catalog. It used to ship inside Hermes as `plugins/memory/hindsight/`; Nous Research
-moved every memory provider out of the core tree, so it is now maintained by the Hindsight team in
-[vectorize-io/hindsight](https://github.com/vectorize-io/hindsight/tree/main/hindsight-integrations/hermes)
-and the catalog pins it from there.
+This repository is a rebasable, root-level fork of the official Hermes memory-provider plugin
+[`hindsight-integrations/hermes`](https://github.com/hindsightai/hindsight/tree/main/hindsight-integrations/hermes)
+from [hindsightai/hindsight](https://github.com/hindsightai/hindsight) (the same tree is also published as
+[vectorize-io/hindsight](https://github.com/vectorize-io/hindsight/tree/main/hindsight-integrations/hermes)).
+It keeps the upstream plugin and adds opt-in `project_scoping` plus late session-folder resolution
+for shared banks. See [FORK.md](FORK.md) for branch layout and the rebase workflow, and
+[CHANGELOG.md](CHANGELOG.md) for this fork's history.
 
-[View Changelog →](https://hindsight.ai/oss/changelog/integrations/hermes)
+The plugin still identifies itself as `hindsight` (`plugin.yaml`). Hermes therefore treats this
+install as the same memory provider as the catalog plugin: same `memory.provider: hindsight`,
+same `$HERMES_HOME/hindsight/config.json`, same banks. The two copies cannot run side by side.
+Installing this repository **replaces** a catalog or subdirectory install of `hindsight`.
+
+A [Hermes Agent](https://github.com/NousResearch/hermes-agent) memory-provider plugin. It used to
+ship inside Hermes as `plugins/memory/hindsight/`; Nous Research moved every memory provider out of
+the core tree. The official plugin is maintained by the Hindsight team and pinned by the Hermes
+plugin catalog. This fork is **not** that catalog entry.
+
+[Upstream changelog →](https://hindsight.ai/oss/changelog/integrations/hermes)
 
 ## Install
 
-Hindsight is in the Hermes plugin catalog, so the name is all you need:
+Install this fork from GitHub. The catalog name `hindsight` installs the official plugin, not this
+repository:
 
 ```bash
-hermes plugins install hindsight
+hermes plugins install willbohn/hermes-plugin-hindsight
 hermes memory setup           # select "hindsight"
+```
+
+If `hindsight` is already installed from the catalog or from
+`vectorize-io/hindsight/hindsight-integrations/hermes`, replace it:
+
+```bash
+hermes plugins install willbohn/hermes-plugin-hindsight --force --enable
 ```
 
 `plugins install` asks for confirmation before enabling the plugin. Pass `--enable` (or
 `--no-enable`) to skip the prompt, which is what you want in a script or an unattended run.
+Memory providers are activated by `memory.provider: hindsight` in `config.yaml`, which
+`hermes memory setup` writes.
+
+To pin a commit, pass a full 40-character SHA (`--ref` rejects tag names):
+
+```bash
+hermes plugins install willbohn/hermes-plugin-hindsight \
+  --force --ref <40-character-commit-sha>
+```
 
 Dependencies in `pyproject.toml` are installed into the Hermes venv and survive `hermes update`.
 Hermes asks before preparing them: an update that finds new plugin dependencies prints
@@ -91,67 +120,44 @@ one-liner rather than starting silently without memory:
 hermes plugins install hindsight
 ```
 
+That one-liner installs the official catalog plugin. To use this fork after a migration, replace
+it with `hermes plugins install willbohn/hermes-plugin-hindsight --force --enable`.
+
 ## Updating
 
-**Nothing updates the plugin on its own.** Whichever mode you choose below, the code only moves
-when you run a command. In particular `hermes update` does *not* move it: it reinstalls the
-plugin's Python dependencies and leaves the checkout where it is. If you used the built-in
-provider, that is the one habit worth unlearning — memory improvements no longer arrive as a side
-effect of updating Hermes.
+**Nothing updates the plugin on its own.** The code only moves when you run a command. In
+particular `hermes update` does *not* move it: it reinstalls the plugin's Python dependencies and
+leaves the checkout where it is.
 
-Hermes re-fetches the published catalog at most once every 6 hours, so a freshly released version
-can take that long to even appear as available.
-
-### Follow the official pin (default)
-
-What you get from `hermes plugins install hindsight`: the commit Nous reviewed and pinned in their
-catalog.
+This fork is installed from `willbohn/hermes-plugin-hindsight`, not from the catalog. After a
+non-pinned install, update with:
 
 ```bash
-hermes plugins update hindsight    # move to the catalog's current pin
+hermes plugins update hindsight    # git pull of this repository's main branch
 ```
 
-`hermes plugins list` flags the plugin `update_available` once your installed commit differs from
-the catalog's. Re-running `hermes plugins install hindsight` does **not** update it — it refuses
-with "already exists"; `plugins update` is the command that re-pins.
+`main` is advanced only by fast-forward or by a merge commit whose tree matches
+`feat/project-scoping`, so `hermes plugins update` (`git pull --ff-only`) keeps working across
+profiles. See [FORK.md](FORK.md).
 
-### Pin a specific release
+A `--ref` install is marked pinned, and `hermes plugins update hindsight` refuses to move it.
+Install again with a new full SHA when you want a different commit. Replace the whole placeholder,
+angle brackets included: `<` and `>` are redirection operators in most shells.
 
-For a version you choose and freeze, install with an explicit commit:
+`hermes plugins install hindsight` still means the official catalog pin. Do not use that command
+to update this fork; it either refuses because `hindsight` already exists, or it would reinstall
+the catalog plugin if you `--force` it.
+
+### Return to the official catalog plugin
+
+Your `$HERMES_HOME/hindsight/config.json` and banks stay in place:
 
 ```bash
-hermes plugins install vectorize-io/hindsight/hindsight-integrations/hermes \
-  --force --ref <40-character-commit-sha>
+hermes plugins install hindsight --force --yes-deps --enable
 ```
-
-Replace the whole placeholder, angle brackets included: `<` and `>` are redirection operators in
-most shells, so leaving them in makes the command fail to parse. And if you copy both lines, keep
-the trailing `\` at the end of the first one or join them into a single line, since a `\` followed
-by anything other than a newline is also a parse error.
-
-`--ref` takes a full 40-character commit SHA and **rejects tag names**, so take the SHA from the
-release notes of the [release](https://github.com/vectorize-io/hindsight/releases) you want rather
-than typing `v1.1.0`. The copy button beside a commit on
-[the plugin's history](https://github.com/vectorize-io/hindsight/commits/main/hindsight-integrations/hermes)
-gives you the full SHA; the abbreviated one shown on screen is too short.
-
-A `--ref` install is marked pinned, and `hermes plugins update hindsight` deliberately refuses to
-move it — install again with a new `--ref` when you want a different version.
-
-### Track the latest development code
-
-For fixes before they reach the catalog. Install from the source path rather than the catalog name:
-
-```bash
-hermes plugins install vectorize-io/hindsight/hindsight-integrations/hermes
-hermes plugins update hindsight    # now a git pull of our main branch
-```
-
-Unreviewed by definition — you get whatever is on `main` at the moment you run it.
 
 The catalog entry lives in Nous' repo at
-[`plugin-catalog/hindsight.yaml`](https://github.com/NousResearch/hermes-agent/blob/main/plugin-catalog/hindsight.yaml),
-which is what records the current pin.
+[`plugin-catalog/hindsight.yaml`](https://github.com/NousResearch/hermes-agent/blob/main/plugin-catalog/hindsight.yaml).
 
 ## Requirements
 
@@ -255,6 +261,44 @@ The folder is the one the Hermes session runs in, for `{project}` too. Sessions 
 `hermes -z`, Kanban workers) take it from the session, and the init log says `folder from session cwd`. A session with
 no folder, such as a Telegram chat or an API-server call, keeps the static `bank_id`: the folder the gateway was started
 in never counts.
+
+### Project scoping — `project_scoping`
+
+This setting exists only in this fork. It is off by default, so an unconfigured install behaves like
+upstream. Set it in `config.json` (or in a [`chats`](#per-chat-settings--chats) entry). There is no
+environment variable, the setup wizard does not write it, and the desktop config panel in
+`config_schema.py` does not list it.
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `project_scoping` | `false` | When true, reads and writes on the shared bank are tagged by project. Use a JSON boolean (`true` / `false`). The plugin treats any non-empty non-boolean value as on, including the string `"false"`. |
+
+With `project_scoping: true`:
+
+- The project folder is `initialize(..., cwd=...)` when Hermes passed one. Otherwise the plugin asks
+  Hermes' Relay resolver (`agent.relay_cwd.resolve_relay_scope_cwds`) at read and write time, so a
+  gateway session that binds its folder after `initialize()` still scopes correctly. The gateway
+  launch directory is never used. No folder, a relative path, or a Hermes without the resolver
+  counts as unassigned.
+- A git repository resolves to `project:<repository-root-name>`. Linked worktrees share the main
+  repository name. The home directory is never a project. A non-git folder may use the nearest
+  ancestor that contains `AGENTS.md`, stopping at the home directory, `$HERMES_HOME`, or the
+  filesystem root.
+- Live sessions and batch retains stamp `project:<name>`, or `scope:unassigned` outside a project.
+  A retain may instead carry `scope:global` for durable user-wide preferences. One project tag **or**
+  `scope:global` is allowed, not both. Existing `retain_tags` are kept. Metadata records `cwd` and
+  `project_root`.
+- Auto-recall, `hindsight_recall`, and `hindsight_reflect` default to `scope=current`: the current
+  project plus `scope:global`, matched with `any_strict`. Configured `recall_tags` and
+  `reflect_tags` are not applied while scoping is on. `recall_exclude_tags` still apply.
+- `hindsight_recall` and `hindsight_reflect` accept `scope` (`current`, `global`, `all`) and, with
+  `scope=current`, `project` (another repository-root name). `scope=global` reads preferences only.
+  `scope=all` drops the project tag filter and, for recall, searches `observation`, `world`, and
+  `experience`. These tags guide retrieval. They are not access control.
+
+```json
+{ "bank_id": "hermes", "project_scoping": true }
+```
 
 ### Per-chat settings — `chats`
 
@@ -483,9 +527,9 @@ Available in `hybrid` and `tools` memory modes:
 
 | Tool | Description |
 |------|-------------|
-| `hindsight_retain` | Store information with auto entity extraction; supports optional per-call `tags` |
-| `hindsight_recall` | Multi-strategy search (semantic + entity graph) |
-| `hindsight_reflect` | Cross-memory synthesis (LLM-powered) |
+| `hindsight_retain` | Store information with auto entity extraction; supports optional per-call `tags`. With `project_scoping`, omit tags to use the current project, pass one `project:<name>`, or pass `scope:global` for preferences. |
+| `hindsight_recall` | Multi-strategy search (semantic + entity graph). With `project_scoping`, optional `scope` (`current` / `global` / `all`) and `project`. |
+| `hindsight_reflect` | Cross-memory synthesis (LLM-powered). With `project_scoping`, the same `scope` and `project` arguments as recall. |
 | `hindsight_search_pages` | Find pages about a topic: one line per page with name, id and opening text (`page_tools`) |
 | `hindsight_read_page` | Read one page in full (`page_tools`) |
 | `hindsight_list_pages` | Every page and folder by name and id (`page_tools`) |
@@ -606,48 +650,20 @@ Store a fact, then ask about it on a later turn.
 
 ## Development
 
-### Releasing
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [FORK.md](FORK.md). This repository is not the upstream
+Hindsight monorepo: `scripts/release-integration.sh` and `hindsight-docs/scripts/sync-hermes-doc.mjs`
+are not present here. Version numbers in `pyproject.toml` and `plugin.yaml` stay aligned with the
+upstream plugin this fork tracks (currently 2.1.3).
 
 ```bash
-./scripts/release-integration.sh hermes patch    # or minor / major / an explicit semver
+bash scripts/run-tests.sh -v
 ```
 
-That bumps the version in **both** `pyproject.toml` and `plugin.yaml` (Hermes reads the latter —
-it is the version `hermes plugins list` and the catalog card show), writes the changelog entry,
-regenerates the docs skill, commits, and pushes the tag `integrations/hermes/vX.Y.Z`.
-
-Then **open a follow-up PR against `NousResearch/hermes-agent`** bumping `sha` and `version`
-together in `plugin-catalog/hindsight.yaml`. Until that lands, installs stay on the old commit —
-the tag alone reaches nobody.
-
-Put the released **commit SHA** in the release notes. Hermes' `--ref` takes a 40-character SHA and
-rejects tag names (`_EXACT_COMMIT_RE`), so a user pinning to a specific release needs the SHA, not
-`v1.1.0`.
-
-**First release only:** the release creates `changelog/integrations/hermes`, and
-`check-integrations.mjs` then requires the doc page to link it. The page is generated, so add the
-link to this README (as the other integrations do, absolute so it also works on GitHub):
-`[View Changelog →](https://hindsight.ai/oss/changelog/integrations/hermes)`. It cannot go in
-earlier — the docs build runs `onBrokenLinks: 'throw'` and the page does not exist until the
-release commit.
-
-This README is the single source for the docs page. After editing it, regenerate:
-
-```bash
-node hindsight-docs/scripts/sync-hermes-doc.mjs
-```
-
-The docs build runs the same script with `--check`, so a stale page fails the build.
-
-```bash
-uv sync
-uv run pytest tests -v
-```
-
-Hermes Agent is not on PyPI, so `tests/conftest.py` stubs the Hermes core interfaces the
-plugin imports (`MemoryProvider`, the secret scope, `cfg_get`, ...) and loads this directory
-as a package, the way Hermes' plugin loader does. A recording fake client stands in for the
-Hindsight SDK so the tests assert what the provider actually sends.
+`scripts/run-tests.sh` copies the tree to a directory without hyphens, then runs
+`uv run --group dev pytest`. Hermes Agent is not on PyPI, so `tests/conftest.py` stubs the Hermes
+core interfaces the plugin imports (`MemoryProvider`, the secret scope, `cfg_get`, ...) and loads
+this directory as a package, the way Hermes' plugin loader does. A recording fake client stands in
+for the Hindsight SDK so the tests assert what the provider actually sends.
 
 Things to know when changing this plugin:
 
@@ -658,3 +674,15 @@ Things to know when changing this plugin:
   `_prompt`, ...). Those are Hermes internals, not a public API — expect to own a copy or drop
   the wizard hook if they move.
 - `pyproject.toml` is the only dependency authority; bump it when a newer client is needed.
+- Keep `plugin.yaml` `name: hindsight` and the `hermes-plugin-hindsight` / MIT metadata in
+  `pyproject.toml` aligned with upstream so Hermes continues to treat this as the same provider.
+- Fork-only files (`FORK.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `NOTICE`,
+  `project_scope.py`, `scripts/`) are absent from the `upstream` branch, so they do not collide
+  with an upstream sync.
+  Edits to shared files (`README.md`, `LICENSE`, `__init__.py`, tests) are re-applied when
+  `feat/project-scoping` is rebased onto `upstream`.
+
+## License
+
+MIT. Upstream copyright is Vectorize AI, Inc. (2025). Fork modifications are copyright William Bohn
+(2026). See [LICENSE](LICENSE) and [NOTICE](NOTICE).
