@@ -1,0 +1,21 @@
+Hindsight Memory Provider for Hermes Agent
+
+This repository is a fork of the Hermes plugin published at:
+
+  https://github.com/hindsightai/hindsight/tree/main/hindsight-integrations/hermes
+
+That tree is also reachable as vectorize-io/hindsight. The plugin sources in
+hindsight-integrations/hermes do not ship their own licence file. The MIT text
+that covers them is the LICENSE at the root of hindsightai/hindsight.
+
+Upstream work:
+  Copyright (c) 2025 Vectorize AI, Inc.
+
+Fork modifications, including opt-in project_scoping, late session-folder
+resolution for shared banks, and this repository's rebase layout:
+  Copyright (c) 2026 William Bohn
+
+The software is licensed under the MIT License. See LICENSE. The upstream
+copyright notice and permission notice are retained in full. The additional
+copyright line records authorship of the fork modifications and does not
+change the MIT terms.
